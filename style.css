@@ -546,3 +546,7 @@ body:not(.is-admin) .admin-only{display:none !important;}
 .inc-table .inc-abs{font-weight:800;color:#e67e22;}
 .inc-table th.sortable{cursor:pointer;user-select:none;white-space:nowrap;}
 .inc-table th.sortable:hover{background:#f3f4f6;}
+.eff-table .eff-val{font-weight:800;}
+.eff-table .eff-val.eff-high{color:#2e7d32;background:#e8f5e9;}
+.eff-table .eff-val.eff-low{color:#c62828;background:#fdecea;}
+#effModal label{display:inline-flex;align-items:center;gap:6px;font-weight:600;}

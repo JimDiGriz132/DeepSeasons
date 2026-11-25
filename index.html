@@ -51,6 +51,7 @@
       <button id="recapBtn" class="admin-only">📸 Month recap</button>
       <button id="clansRecapBtn" class="admin-only">🏆 All clans recap</button>
       <button id="incompleteBtn" class="admin-only">❗ Incomplete sets</button>
+      <button id="effBtn" class="admin-only">⭐ Effectiveness</button>
       <label class="import-label admin-only">Import JSON<input type="file" id="importFile" accept="application/json" hidden></label>
     </div>
     <div id="tablesContainer" class="centered-table-container"></div>
@@ -394,6 +395,32 @@
         </span>
       </div>
       <div id="incBody"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== PLAYER EFFECTIVENESS (admin only) ===================== -->
+<div id="effModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>⭐ Player effectiveness</h2>
+      <button id="effClose" class="close-btn" type="button">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="inc-controls">
+        <div class="inc-switch" role="group" aria-label="Period">
+          <button type="button" data-effp="30">30 days</button>
+          <button type="button" data-effp="90">90 days</button>
+          <button type="button" data-effp="all" class="active">All time</button>
+        </div>
+        <label>Min. fights
+          <select id="effMin">
+            <option value="1">1</option><option value="5">5</option><option value="10" selected>10</option><option value="15">15</option><option value="20">20</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="effHideLeft" checked> Hide players who left</label>
+      </div>
+      <div id="effBody"></div>
     </div>
   </div>
 </div>

@@ -3135,6 +3135,144 @@ document.getElementById("incModeAll").addEventListener("click", () => { incMode 
 document.getElementById("incPrev").addEventListener("click", () => incShiftMonth(-1));
 document.getElementById("incNext").addEventListener("click", () => incShiftMonth(1));
 
+// ---------------------------------------------------------
+// PLAYER EFFECTIVENESS (admin only)
+// Goal: find who consistently overperforms (e.g. in CD3) -> candidates for a move up.
+// Only fights where the player actually fought have a placement; "top-5" = the
+// placements that count towards the clan score.
+//  - Fights / Absent / Part. %  : how often he shows up while being a member
+//  - Top-5 %                    : top-5 finishes / fights fought (the core effectiveness number)
+//  - Avg rank                   : average over the fights he fought (lower = better)
+//  - Form (last 10)             : top-5 % over his last 10 fights (is he still good NOW?)
+//  - Effectiveness              : Top-5 % smoothed with the clan average (k = 5 pseudo-fights),
+//                                 so 3 lucky fights do not beat 40 solid ones.
+// Rest months are skipped.
+// ---------------------------------------------------------
+let effPeriod = "all";      // "30" | "90" | "all"
+let effMinFights = 10;
+let effHideLeft = true;
+let effSortKey = "eff";
+let effSortDir = "desc";
+const EFF_FORM_N = 10;
+const EFF_PRIOR_K = 5;
+
+function effStats(days){
+  const fightKeys = getPlayerFightKeys();
+  let cutoff = null;
+  if(days){
+    const d = new Date(); d.setDate(d.getDate() - days);
+    cutoff = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  const rest = new Set(state.restMonths || []);
+  const stats = {};
+  const get = name => stats[name] || (stats[name] = { name, fought: 0, absent: 0, ranks: [], scores: [] });
+  Object.keys(state.fights || {}).sort().forEach(k => {
+    if(cutoff && k < cutoff) return;
+    if(rest.has(k.slice(0, 7))) return;
+    const f = state.fights[k];
+    const ranks = (f && f.playerRanks) || {};
+    if(!Object.keys(ranks).length) return;
+    const names = new Set([...(state.players || []), ...Object.keys(ranks)]);
+    names.forEach(p => {
+      if(Object.prototype.hasOwnProperty.call(ranks, p)){
+        const s = get(p);
+        s.fought++;
+        if(typeof ranks[p] === "number") s.ranks.push(ranks[p]);
+        const sc = parseScoreVal((f.playerScores || {})[p]);
+        if(sc != null) s.scores.push(sc);
+        return;
+      }
+      // same "absent" rule as the Incomplete sets list
+      const keys = fightKeys[p];
+      if(!keys || !keys.length || k < keys[0]) return;
+      if(hasLeft(p) && k > keys[keys.length - 1]) return;
+      let prev = null, next = null;
+      for(const x of keys){ if(x < k) prev = x; else if(x > k){ next = x; break; } }
+      if(prev && next && keyToDays(next) - keyToDays(prev) >= AWAY_GAP_DAYS) return;
+      get(p).absent++;
+    });
+  });
+  const all = Object.values(stats);
+  const totRanked = all.reduce((s, p) => s + p.ranks.length, 0);
+  const totTop5 = all.reduce((s, p) => s + p.ranks.filter(r => r <= 5).length, 0);
+  const prior = totRanked ? totTop5 / totRanked : 0;   // clan-wide top-5 rate
+  return all.map(p => {
+    const n = p.ranks.length;
+    const top5 = p.ranks.filter(r => r <= 5).length;
+    const form = p.ranks.slice(-EFF_FORM_N);
+    return {
+      name: p.name, fought: p.fought, absent: p.absent, n, top5,
+      part: (p.fought + p.absent) ? p.fought / (p.fought + p.absent) : null,
+      top5Pct: n ? top5 / n : null,
+      avgRank: n ? p.ranks.reduce((a, b) => a + b, 0) / n : null,
+      formPct: form.length ? form.filter(r => r <= 5).length / form.length : null,
+      formN: form.length,
+      avgScore: p.scores.length ? p.scores.reduce((a, b) => a + b, 0) / p.scores.length : null,
+      eff: n ? (top5 + EFF_PRIOR_K * prior) / (n + EFF_PRIOR_K) : null
+    };
+  });
+}
+
+function renderEffectiveness(){
+  document.querySelectorAll("#effModal [data-effp]").forEach(b => b.classList.toggle("active", b.dataset.effp === effPeriod));
+  const days = effPeriod === "all" ? 0 : Number(effPeriod);
+  const rows = effStats(days)
+    .filter(r => r.n >= effMinFights && !(effHideLeft && hasLeft(r.name)));
+  const body = document.getElementById("effBody");
+  if(!rows.length){
+    body.innerHTML = `<p class="hint" style="text-align:left">No players with at least ${effMinFights} fights in this period. Lower "Min. fights" or widen the period.</p>`;
+    return;
+  }
+  const pct = v => v == null ? "–" : Math.round(v * 100) + "%";
+  const val = {
+    name: r => r.name.toLowerCase(), fought: r => r.fought, part: r => r.part == null ? -1 : r.part,
+    top5Pct: r => r.top5Pct == null ? -1 : r.top5Pct,
+    avgRank: r => r.avgRank == null ? 999 : r.avgRank,
+    formPct: r => r.formPct == null ? -1 : r.formPct,
+    avgScore: r => r.avgScore == null ? -1 : r.avgScore,
+    eff: r => r.eff == null ? -1 : r.eff
+  }[effSortKey];
+  const dir = effSortDir === "asc" ? 1 : -1;
+  rows.sort((x, y) => { const a = val(x), b = val(y); return (a < b ? -1 : a > b ? 1 : 0) * dir || x.name.localeCompare(y.name); });
+  const th = (key, label, cls = "") => {
+    const arrow = effSortKey === key ? (effSortDir === "asc" ? " ▲" : " ▼") : "";
+    return `<th class="sortable ${cls}" data-sort="${key}">${label}${arrow}</th>`;
+  };
+  const cls = r => r.eff >= 0.6 ? "eff-high" : r.eff <= 0.25 ? "eff-low" : "";
+  body.innerHTML = `<div class="an-table-scroll"><table class="inc-table eff-table"><thead><tr>
+      ${th("name", "Player", "left")}${th("eff", "Effectiveness")}${th("top5Pct", "Top-5 %")}${th("avgRank", "Avg rank")}${th("formPct", `Form (last ${EFF_FORM_N})`)}${th("fought", "Fights")}${th("part", "Part. %")}${th("avgScore", "Avg score")}
+    </tr></thead><tbody>` +
+    rows.map(r => `<tr class="${hasLeft(r.name) ? "inc-left" : ""}">
+      <td class="left">${escapeHtml(r.name)}${hasLeft(r.name) ? ' <span class="hint-inline">(left)</span>' : ""}</td>
+      <td class="eff-val ${cls(r)}" title="${r.top5} top-5 in ${r.n} fights">${pct(r.eff)}</td>
+      <td>${pct(r.top5Pct)} <span class="hint-inline">(${r.top5}/${r.n})</span></td>
+      <td>${r.avgRank == null ? "–" : r.avgRank.toFixed(1)}</td>
+      <td title="last ${r.formN} fights">${pct(r.formPct)}</td>
+      <td>${r.fought}</td>
+      <td title="absent ${r.absent}×">${pct(r.part)}</td>
+      <td>${r.avgScore == null ? "–" : Math.round(r.avgScore).toLocaleString("en-US")}</td>
+    </tr>`).join("") + `</tbody></table></div>
+    <p class="hint" style="text-align:left"><b>Top-5 %</b> = top-5 finishes / fights he fought (only the top 5 count for the clan score) — the main number for "who consistently overperforms". <b>Avg rank</b> is averaged over fights he actually fought, so on its own it rewards players who show up rarely: read it together with Fights and Part. %. <b>Form</b> = top-5 % in his last ${EFF_FORM_N} fights (is he still strong now?). <b>Effectiveness</b> = Top-5 % pulled towards the clan average by ${EFF_PRIOR_K} pseudo-fights, so a few lucky fights can't beat a long solid record; green ≥ 60%, red ≤ 25%. <b>Part. %</b> = fought / (fought + absent). Rest months are ignored. Move-up candidates: high Effectiveness <i>and</i> high Form <i>and</i> high Part. %. Click a column header to sort.</p>`;
+  body.querySelectorAll("th[data-sort]").forEach(h => h.addEventListener("click", () => {
+    const key = h.dataset.sort;
+    if(effSortKey === key) effSortDir = effSortDir === "asc" ? "desc" : "asc";
+    else { effSortKey = key; effSortDir = (key === "name" || key === "avgRank") ? "asc" : "desc"; }
+    renderEffectiveness();
+  }));
+}
+function openEffectiveness(){
+  if(!isAdmin) return;
+  document.getElementById("effModal").classList.remove("hidden");
+  renderEffectiveness();
+}
+document.getElementById("effBtn").addEventListener("click", openEffectiveness);
+document.getElementById("effClose").addEventListener("click", () => document.getElementById("effModal").classList.add("hidden"));
+document.getElementById("effModal").addEventListener("click", ev => { if(ev.target.id === "effModal") ev.currentTarget.classList.add("hidden"); });
+document.querySelectorAll("#effModal [data-effp]").forEach(b => b.addEventListener("click", () => { effPeriod = b.dataset.effp; renderEffectiveness(); }));
+document.getElementById("effMin").addEventListener("change", ev => { effMinFights = Number(ev.target.value); renderEffectiveness(); });
+document.getElementById("effHideLeft").addEventListener("change", ev => { effHideLeft = ev.target.checked; renderEffectiveness(); });
+
+
 // Editor: live red "!" next to each player's score input (admin only), based on the
 // fish currently typed in the editor and the scores currently typed in the rows.
 function updateParticipationMarks(){
