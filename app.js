@@ -2887,6 +2887,7 @@ function anCollectRaw(allClans){
       key, date, monthKey: key.slice(0, 7), isRest: rest.has(key.slice(0, 7)),
       scored, our, their,
       res: !scored ? null : our > their ? "WIN" : our < their ? "LOSS" : "DRAW",
+      resAny: computeResult(f), // also covers fights that only have a manual WIN/LOSS (no scores)
       opp: (f.opponentName || "").trim(),
       map,
       setKey: fish.length ? map.toLowerCase() + "||" + fish.map(x => x.toLowerCase()).join("|") : "",
@@ -4232,7 +4233,8 @@ function recapPlayerStats(list){
 function recapBuild(key){
   const all = anCollectRaw();
   const cur = all.filter(x => x.monthKey === key);
-  const curS = cur.filter(x => x.scored);
+  const curS = cur.filter(x => x.scored);       // fights with both scores (averages, margins, best score...)
+  const curR = cur.filter(x => x.resAny);       // fights with a result, incl. manual WIN/LOSS without scores (W-D-L, win %, streak)
   const prevKey = recapPrevKey(key);
   const prev = all.filter(x => x.monthKey === prevKey);
   const prevS = prev.filter(x => x.scored);
@@ -4240,7 +4242,7 @@ function recapBuild(key){
   const fmtD = d => `${d.getDate()} ${anMonthsShort[d.getMonth()]}`;
   const vs = x => `${x.opp ? "vs " + x.opp : "vs opponent"} · ${fmtD(x.date)}`;
   const margin = x => Math.abs(x.our - x.their);
-  const out = { key, name: recapMonthName(key), n: curS.length, isRest: !!(curS[0] && curS[0].isRest), tiles: [], awards: [] };
+  const out = { key, name: recapMonthName(key), n: curR.length, isRest: !!(curR[0] && curR[0].isRest), tiles: [], awards: [] };
   { // season end standing that closes this month (a season end dated in the first 3 days of the next month counts too)
     const [yy, mm] = key.split("-").map(Number), nk = mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, "0")}`;
     const hit = Object.entries(state.seasonEnds || {})
@@ -4248,14 +4250,17 @@ function recapBuild(key){
       .sort((p, q) => p[0].localeCompare(q[0])).pop();
     if(hit) out.seasonEnd = { place: parseScoreVal(hit[1].place), trophies: parseScoreVal(hit[1].trophies), league: String(hit[1].league || "").trim() };
   }
-  if(!curS.length) return out;
+  if(!curR.length) return out;
+  out.w = curR.filter(x => x.resAny === "WIN").length;
+  out.d = curR.filter(x => x.resAny === "DRAW").length;
+  out.l = curR.filter(x => x.resAny === "LOSS").length;
+  out.winPct = out.w / curR.length * 100;
+  if(!curS.length) return out;                  // only manual results: no score-based tiles
   const tile = (k, label, value, sub, cls) => out.tiles.push({ k, label, value, sub: sub || "", cls: cls || "" });
 
   const wins = curS.filter(x => x.res === "WIN");
   const draws = curS.filter(x => x.res === "DRAW");
   const losses = curS.filter(x => x.res === "LOSS");
-  out.w = wins.length; out.d = draws.length; out.l = losses.length;
-  out.winPct = wins.length / curS.length * 100;
 
   // --- clan numbers ---
   const avg = curS.reduce((s, x) => s + x.our, 0) / curS.length;
@@ -4286,8 +4291,8 @@ function recapBuild(key){
   tile("best", "BEST CLAN SCORE", anFmtN(bestFight.our), vs(bestFight));
 
   let streak = { len: 0, from: null, to: null }, run = 0, from = null;
-  curS.forEach(x => {
-    if(x.res === "WIN"){
+  curR.forEach(x => {
+    if(x.resAny === "WIN"){
       if(run === 0) from = x;
       run++;
       if(run > streak.len) streak = { len: run, from, to: x };
@@ -4547,15 +4552,15 @@ function crSeasonEnd(seasonEnds, key){
 }
 function crMonthOptions(){
   const seen = new Set();
-  anCollectRaw(true).forEach(x => { if(x.scored) seen.add(x.monthKey); });
+  anCollectRaw(true).forEach(x => { if(x.resAny) seen.add(x.monthKey); });
   return [...seen].sort().reverse();
 }
 function crBuild(key){
-  const all = anCollectRaw(true).filter(x => x.monthKey === key && x.scored);
+  const all = anCollectRaw(true).filter(x => x.monthKey === key && x.resAny);
   const rows = Object.keys(clanStore.clans).map(name => {
     const c = clanStore.clans[name] || {};
     const fs = all.filter(x => x.clan === name);
-    const w = fs.filter(x => x.res === "WIN").length, d = fs.filter(x => x.res === "DRAW").length, l = fs.filter(x => x.res === "LOSS").length;
+    const w = fs.filter(x => x.resAny === "WIN").length, d = fs.filter(x => x.resAny === "DRAW").length, l = fs.filter(x => x.resAny === "LOSS").length;
     const se = crSeasonEnd(c.seasonEnds && typeof c.seasonEnds === "object" ? c.seasonEnds : {}, key) || {};
     return { name, logo: c.logo || "", n: fs.length, w, d, l, winPct: fs.length ? w / fs.length * 100 : null,
       place: se.place != null ? se.place : null, trophies: se.trophies != null ? se.trophies : null, league: se.league || "" };
