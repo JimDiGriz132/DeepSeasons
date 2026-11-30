@@ -128,6 +128,17 @@ Object.defineProperty(state, "seasonEnds", {
   },
   set(v){ if(clanStore.clans[state.ourClanName]) clanStore.clans[state.ourClanName].seasonEnds = v; }
 });
+// Players who got a new level, per month, for the ACTIVE clan: { "2026-11": ["Name", ...] }.
+// Only used for the "Level Up" shout-out on the month recap picture.
+Object.defineProperty(state, "levelUps", {
+  get(){
+    const c = clanStore.clans[state.ourClanName];
+    if(!c) return {};
+    if(!c.levelUps || typeof c.levelUps !== "object" || Array.isArray(c.levelUps)) c.levelUps = {};
+    return c.levelUps;
+  },
+  set(v){ if(clanStore.clans[state.ourClanName]) clanStore.clans[state.ourClanName].levelUps = v; }
+});
 function hasLeft(name){
   const n = String(name).toLowerCase();
   return state.leftPlayers.some(x => String(x).toLowerCase() === n);
@@ -140,7 +151,7 @@ function saveData(){
   clanStore.aiKeys = state.aiKeys;
   clanStore.aiModels = state.aiModels;
   clanStore.aiFallback = state.aiFallback;
-  clanStore.clans[state.ourClanName] = { players: state.players, fights: state.fights, restMonths: state.restMonths, leftPlayers: state.leftPlayers, logo: state.clanLogo, seasonEnds: state.seasonEnds };
+  clanStore.clans[state.ourClanName] = { players: state.players, fights: state.fights, restMonths: state.restMonths, leftPlayers: state.leftPlayers, logo: state.clanLogo, seasonEnds: state.seasonEnds, levelUps: state.levelUps };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(clanStore));
 }
 
@@ -175,9 +186,10 @@ async function remoteSaveClanCol(clan, col, value, label){
 function remoteSaveRestMonths(clan, v){ return remoteSaveClanCol(clan, "rest_months", v, "rest months"); }
 function remoteSaveLeftPlayers(clan, v){ return remoteSaveClanCol(clan, "left_players", v, "the left-clan list"); }
 function remoteSaveSeasonEnds(clan, v){ return remoteSaveClanCol(clan, "season_ends", v, "the season-end results"); }
+function remoteSaveLevelUps(clan, v){ return remoteSaveClanCol(clan, "level_ups", v, "the level-up list"); }
 function remoteSaveLogo(clan, v){ return remoteSaveClanCol(clan, "logo", v, "the clan logo"); }
 async function remoteLoadAll(){
-  const optional = ["rest_months", "left_players", "logo", "season_ends"];
+  const optional = ["rest_months", "left_players", "logo", "season_ends", "level_ups"];
   let clansRes;
   for(let attempt = 0; attempt <= optional.length; attempt++){
     const cols = ["name", "players", ...optional.filter(c => !missingClanCols.has(c))].join(",");
@@ -197,7 +209,8 @@ async function remoteLoadAll(){
       restMonths: Array.isArray(r.rest_months) ? r.rest_months : [],
       leftPlayers: Array.isArray(r.left_players) ? r.left_players : [],
       logo: typeof r.logo === "string" ? r.logo : "",
-      seasonEnds: (r.season_ends && typeof r.season_ends === "object" && !Array.isArray(r.season_ends)) ? r.season_ends : {}
+      seasonEnds: (r.season_ends && typeof r.season_ends === "object" && !Array.isArray(r.season_ends)) ? r.season_ends : {},
+      levelUps: (r.level_ups && typeof r.level_ups === "object" && !Array.isArray(r.level_ups)) ? r.level_ups : {}
     };
   });
   // PostgREST returns max 1000 rows per request, so page through.
@@ -261,6 +274,9 @@ async function remoteSyncClan(clan, data, { prune = false } = {}){
   if(Array.isArray(data.leftPlayers) && data.leftPlayers.length){
     try{ await remoteSaveLeftPlayers(clan, data.leftPlayers); }catch(e){ console.warn(e); }
   }
+  if(data.levelUps && Object.keys(data.levelUps).length){
+    try{ await remoteSaveLevelUps(clan, data.levelUps); }catch(e){ console.warn(e); }
+  }
   if(prune){
     const { data: remoteKeys, error } = await sb.from("cw_fights").select("date_key").eq("clan", clan);
     if(error) throw error;
@@ -320,6 +336,7 @@ async function loadFromRemote(){
       if(missingClanCols.has("left_players") && Array.isArray(old.leftPlayers)) remoteClans[n].leftPlayers = old.leftPlayers;
       if(missingClanCols.has("logo") && old.logo) remoteClans[n].logo = old.logo;
       if(missingClanCols.has("season_ends") && old.seasonEnds) remoteClans[n].seasonEnds = old.seasonEnds;
+      if(missingClanCols.has("level_ups") && old.levelUps) remoteClans[n].levelUps = old.levelUps;
     });
     clanStore.clans = remoteClans;
     const active = remoteClans[prevActive] ? prevActive : names.sort((a,b)=> a.localeCompare(b))[0];
@@ -1247,7 +1264,8 @@ document.getElementById("importFile").addEventListener("change", (e)=>{
               restMonths: [...new Set([...(cur && cur.restMonths || []), ...(c.restMonths || [])])].sort(),
               leftPlayers: [...new Set([...(cur && cur.leftPlayers || []), ...(c.leftPlayers || [])])],
               logo: (c && c.logo) || (cur && cur.logo) || "",
-              seasonEnds: Object.assign({}, cur && cur.seasonEnds || {}, c && c.seasonEnds || {})
+              seasonEnds: Object.assign({}, cur && cur.seasonEnds || {}, c && c.seasonEnds || {}),
+              levelUps: Object.assign({}, cur && cur.levelUps || {}, c && c.levelUps || {})
             };
             await remoteSyncClan(name, data);
           }
@@ -1518,6 +1536,20 @@ function renamePlayer(oldName, newNameRaw){
     state.players.push(targetName);
   }
   const wasLeft = hasLeft(oldName);
+  let levelUpsTouched = false;
+  { // keep the "Level Up" lists pointing at the renamed player
+    const lu = {};
+    Object.entries(state.levelUps).forEach(([mk, arr]) => {
+      const list = Array.isArray(arr) ? arr : [];
+      if(list.some(x => String(x).toLowerCase() === oldName.toLowerCase())){
+        levelUpsTouched = true;
+        const next = list.filter(x => String(x).toLowerCase() !== oldName.toLowerCase());
+        if(!next.some(x => String(x).toLowerCase() === targetName.toLowerCase())) next.push(targetName);
+        lu[mk] = next;
+      } else lu[mk] = list;
+    });
+    if(levelUpsTouched) state.levelUps = lu;
+  }
   state.leftPlayers = state.leftPlayers.filter(x => String(x).toLowerCase() !== oldName.toLowerCase());
   if(wasLeft && !hasLeft(targetName)) state.leftPlayers = [...state.leftPlayers, targetName];
 
@@ -1551,6 +1583,7 @@ function renamePlayer(oldName, newNameRaw){
     await remoteSavePlayers(clan, players);
     await remoteUpsertFights(clan, changed);
     if(wasLeft) await remoteSaveLeftPlayers(clan, [...state.leftPlayers]);
+    if(levelUpsTouched) await remoteSaveLevelUps(clan, state.levelUps);
   });
 }
 
@@ -4193,9 +4226,29 @@ const RECAP_ITEMS = [
   { k: "rising", label: "🌟 Rising Star" },
   { k: "iron", label: "🎣 Iron Angler" },
   { k: "fresh", label: "🐟 Fresh Fin" },
+  { k: "levelup", label: "🆙 Level Up" },
   { k: "records", label: "🏆 New set records" }
 ];
 const recapOff = new Set();
+// Name of the "new level" shout-out — change the text here to rename it.
+const RECAP_LEVELUP = { icon: "🆙", title: "LEVEL UP", desc: "reached a new level this month — congrats!" };
+function recapLevelUpNames(key){
+  const arr = (state.levelUps || {})[key];
+  return Array.isArray(arr) ? [...arr].sort((a, b) => a.localeCompare(b)) : [];
+}
+function recapSetLevelUp(key, name, on){
+  const n = String(name).toLowerCase();
+  const rest = recapLevelUpNames(key).filter(x => String(x).toLowerCase() !== n);
+  const next = Object.assign({}, state.levelUps);
+  const list = on ? [...rest, name] : rest;
+  if(list.length) next[key] = list; else delete next[key];
+  state.levelUps = next;
+  saveData();
+  if(sb){
+    const clan = state.ourClanName;
+    bgSync(() => remoteSaveLevelUps(clan, next));
+  }
+}
 let recapKey = "";
 let recapFreshOff = new Set();   // Fresh Fin players the admin unticked (reset when the month changes)
 let recapRecSel = null;          // ids of the picked records (max 3); null = default: the 3 with the biggest jump over the old record
@@ -4383,6 +4436,10 @@ function recapBuild(key){
     const shown = fresh.filter(nm => !recapFreshOff.has(nm));
     if(shown.length) out.awards.push({ k: "fresh", icon: "🐟", title: "FRESH FIN", who: recapNameList(shown, 16), desc: "new on the scoreboard this month — welcome aboard!" });
   }
+  { // players who reached a new level this month (ticked by the admin in the picker); no ticks = no section
+    const lu = recapLevelUpNames(key);
+    if(lu.length) out.awards.push({ k: "levelup", icon: RECAP_LEVELUP.icon, title: RECAP_LEVELUP.title, who: recapNameList(lu, 16), desc: RECAP_LEVELUP.desc });
+  }
   if(window.recNewRecordList){
     const cands = window.recNewRecordList(key);
     out.recCands = cands;
@@ -4437,6 +4494,18 @@ function recapRenderPickers(data){
     html += `<div class="recap-pick"><div class="recap-pick-t">🐟 Fresh Fin — who to show</div>` +
       data.freshAll.map(nm => `<label class="recap-toggle"><input type="checkbox" data-fresh="${esc(nm)}" ${recapFreshOff.has(nm) ? "" : "checked"}> ${esc(nm)}</label>`).join("") + `</div>`;
   }
+  { // everybody still in the clan + anyone already ticked for this month (even if they left since)
+    const ticked = recapLevelUpNames(data.key);
+    const names = state.players.filter(p => !hasLeft(p));
+    ticked.forEach(t => { if(!names.some(x => x.toLowerCase() === t.toLowerCase())) names.push(t); });
+    names.sort((a, b) => a.localeCompare(b));
+    if(names.length){
+      const on = new Set(ticked.map(x => x.toLowerCase()));
+      html += `<div class="recap-pick"><div class="recap-pick-t">${RECAP_LEVELUP.icon} ${esc(RECAP_LEVELUP.title)} — who got a new level this month <span style="font-weight:400">· nobody ticked = no section on the picture</span></div>` +
+        `<div class="recap-pick-grid">` +
+        names.map(nm => `<label class="recap-toggle"><input type="checkbox" data-lvl="${esc(nm)}" ${on.has(nm.toLowerCase()) ? "checked" : ""}> ${esc(nm)}</label>`).join("") + `</div></div>`;
+    }
+  }
   if(data.recCands && data.recCands.length){
     const selIds = recapRecSel || new Set(data.recCands.slice(0, RECAP_MAX_RECORDS).map(c => c.id));
     const full = selIds.size >= RECAP_MAX_RECORDS;
@@ -4449,6 +4518,10 @@ function recapRenderPickers(data){
   box.innerHTML = html;
   box.querySelectorAll("input[data-fresh]").forEach(cb => cb.addEventListener("change", () => {
     if(cb.checked) recapFreshOff.delete(cb.dataset.fresh); else recapFreshOff.add(cb.dataset.fresh);
+    recapRender(true);
+  }));
+  box.querySelectorAll("input[data-lvl]").forEach(cb => cb.addEventListener("change", () => {
+    recapSetLevelUp(data.key, cb.dataset.lvl, cb.checked);
     recapRender(true);
   }));
   box.querySelectorAll("input[data-rec]").forEach(cb => cb.addEventListener("change", () => {

@@ -386,10 +386,11 @@ body:not(.is-admin) .admin-only{display:none !important;}
 .recap-pickers{font-size:.8rem;margin-bottom:6px;}
 .recap-pick{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin:6px 0;display:flex;flex-direction:column;gap:4px;}
 .recap-pick-t{font-weight:600;margin-bottom:2px;}
+.recap-pick-grid{display:flex;flex-wrap:wrap;gap:4px 16px;max-height:220px;overflow-y:auto;}
 .recap-preview-wrap{overflow:hidden;border-radius:12px;border:1px solid var(--border);margin:8px 0 12px;}
 
 /* ===== Month recap (the picture itself — 1080 px wide, big type for phones) ===== */
-.rc-card{width:1320px;box-sizing:border-box;padding:52px 60px 40px;color:#f2fff8;
+.rc-card{width:1640px;box-sizing:border-box;padding:52px 60px 40px;color:#f2fff8;
   background:linear-gradient(165deg,#14302b 0%,#1d4a42 55%,#2a5d49 100%);
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
 .rc-head{display:flex;align-items:center;gap:36px;}
