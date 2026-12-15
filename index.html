@@ -43,16 +43,29 @@
   <!-- ===================== TABLE TAB ===================== -->
   <section id="tab-table" class="tab-panel">
     <div class="table-controls centered-controls">
-      <button id="prevMonthTable">‹ Previous Month</button>
-      <h2 id="tableMonthLabel">August 2026.</h2>
-      <span id="tableRestBadge" class="rest-badge hidden">😴 Rest month</span>
-      <button id="nextMonthTable">Next Month ›</button>
-      <button id="exportBtn" class="admin-only">Export JSON</button>
-      <button id="recapBtn" class="admin-only">📸 Month recap</button>
-      <button id="clansRecapBtn" class="admin-only">🏆 All clans recap</button>
-      <button id="incompleteBtn" class="admin-only">❗ Incomplete sets</button>
-      <button id="effBtn" class="admin-only">⭐ Effectiveness</button>
-      <label class="import-label admin-only">Import JSON<input type="file" id="importFile" accept="application/json" hidden></label>
+      <div class="tc-nav">
+        <button id="prevMonthTable">‹ Previous Month</button>
+        <h2 id="tableMonthLabel">August 2026.</h2>
+        <span id="tableRestBadge" class="rest-badge hidden">😴 Rest month</span>
+        <button id="nextMonthTable">Next Month ›</button>
+      </div>
+      <div class="tc-tools admin-only">
+        <div class="tc-group">
+          <span class="tc-group-l">Recaps</span>
+          <button id="recapBtn" class="admin-only">📸 Month recap</button>
+          <button id="clansRecapBtn" class="admin-only">🏆 All clans recap</button>
+        </div>
+        <div class="tc-group">
+          <span class="tc-group-l">Players</span>
+          <button id="incompleteBtn" class="admin-only">❗ Incomplete sets</button>
+          <button id="effBtn" class="admin-only">⭐ Effectiveness</button>
+        </div>
+        <div class="tc-group">
+          <span class="tc-group-l">Data</span>
+          <button id="exportBtn" class="admin-only">Export JSON</button>
+          <label class="import-label admin-only">Import JSON<input type="file" id="importFile" accept="application/json" hidden></label>
+        </div>
+      </div>
     </div>
     <div id="tablesContainer" class="centered-table-container"></div>
   </section>
@@ -206,6 +219,7 @@
 
       <div class="season-switch-row admin-only">
         <button id="seasonSwitchBtn" type="button" class="season-switch">🏁 This day is the SEASON END →</button>
+        <button id="checkpointSwitchBtn" type="button" class="season-switch">📍 Save a CHECKPOINT here (mid-month standing) →</button>
       </div>
 
       <!-- BEFORE FIGHT -->
@@ -434,12 +448,13 @@
     </div>
     <div class="modal-body">
       <label class="recap-month-pick">Month <select id="crMonth"></select></label>
+      <label id="crPointWrap" class="recap-month-pick hidden">Snapshot <select id="crPoint"></select></label>
       <div id="crToggles" class="recap-toggles"></div>
       <p id="crMsg" class="hint" style="text-align:left"></p>
       <div id="crPreviewWrap" class="recap-preview-wrap"><div id="crCard"></div></div>
     </div>
     <div class="modal-foot">
-      <span class="hint-inline">Untick any clan you don't want on the picture.</span>
+      <span class="hint-inline">Untick any clan you don't want on the picture. A 📍 checkpoint (set in the calendar day editor) gives a mid-month picture.</span>
       <button id="crDownload" class="primary" type="button">⬇ Download PNG</button>
     </div>
   </div>
@@ -472,6 +487,7 @@
     </div>
     <div class="modal-foot">
       <button id="seasonDeleteBtn" class="danger admin-only hidden" type="button">Remove</button>
+      <button id="seasonDeleteAllBtn" class="danger admin-only hidden" type="button">Remove from all clans</button>
       <button id="seasonSaveBtn" class="primary admin-only" type="button">Save</button>
     </div>
   </div>

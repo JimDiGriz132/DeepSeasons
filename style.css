@@ -551,3 +551,39 @@ body:not(.is-admin) .admin-only{display:none !important;}
 .eff-table .eff-val.eff-high{color:#2e7d32;background:#e8f5e9;}
 .eff-table .eff-val.eff-low{color:#c62828;background:#fdecea;}
 #effModal label{display:inline-flex;align-items:center;gap:6px;font-weight:600;}
+/* Effectiveness: wider modal, compact table, everything fits without sideways scrolling */
+#effModal .modal{max-width:min(1100px,96vw);}
+#effModal .modal-body{padding:10px 16px;}
+#effModal .an-table-scroll{overflow-x:auto;}
+.eff-table{font-size:.86rem;}
+.eff-table th,.eff-table td{padding:6px 5px;}
+.eff-table th.sortable{white-space:normal;line-height:1.15;vertical-align:bottom;}
+.eff-table td .hint-inline{white-space:nowrap;font-size:.72rem;}
+.eff-table td:first-child{white-space:nowrap;}
+/* calendar checkpoint marker */
+.cal-day .cal-checkpoint{font-size:.72rem;font-weight:700;color:#7b3fe4;background:#f1eaff;border-radius:6px;padding:0 4px;margin-top:2px;cursor:pointer;}
+.cal-day .cal-checkpoint:hover{background:#e3d4ff;}
+.season-switch-row{display:flex;flex-wrap:wrap;gap:8px;}
+.season-switch-row .season-switch#checkpointSwitchBtn{background:#f1eaff;border-color:#7b3fe4;}
+
+/* Table tab toolbar: month navigation on its own row, tool buttons grouped below */
+.table-controls.centered-controls{flex-direction:column;align-items:stretch;gap:12px;margin-bottom:22px;}
+.table-controls .tc-nav{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;}
+.table-controls .tc-nav h2{flex:0 1 auto;min-width:220px;}
+.table-controls .tc-tools{display:flex;justify-content:center;flex-wrap:wrap;gap:10px 14px;padding:10px 12px;background:#f7f8fa;border:1px solid var(--border);border-radius:12px;}
+.table-controls .tc-tools.admin-only.hidden{display:none;}
+.table-controls .tc-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-right:14px;border-right:1px solid var(--border);}
+.table-controls .tc-group:last-child{border-right:none;padding-right:0;}
+.table-controls .tc-group-l{font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--gray);}
+@media (max-width:640px){
+  .table-controls .tc-group{border-right:none;padding-right:0;width:100%;justify-content:center;}
+}
+
+/* checkpoint badge in the league's colour (text) */
+.cal-day .cal-checkpoint{line-height:1.2;display:inline-block;}
+.cal-day .cal-checkpoint .cal-cp-lg{display:block;font-size:.62rem;font-weight:800;text-transform:uppercase;letter-spacing:.03em;}
+.cal-day .cal-checkpoint.cp-warmup{color:#5f6672;background:#eceef1;}
+.cal-day .cal-checkpoint.cp-novice{color:#1f7a69;background:#dcf3ee;}
+.cal-day .cal-checkpoint.cp-bronze{color:#a8561a;background:#fbe6d3;}
+.cal-day .cal-checkpoint.cp-silver{color:#46566a;background:#e3e9f0;}
+.cal-day .cal-checkpoint.cp-gold{color:#8f6300;background:#fff1bd;}

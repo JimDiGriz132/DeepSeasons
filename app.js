@@ -694,7 +694,7 @@ function calLeagueOf(f, key){
   if(!key) return own;
   const dayMs = k => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(k); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
   const t = dayMs(key); if(t == null) return "";
-  const ends = Object.keys(state.seasonEnds || {}).filter(k => dayMs(k) != null).sort();
+  const ends = Object.keys(state.seasonEnds || {}).filter(k => dayMs(k) != null && !(state.seasonEnds[k] || {}).checkpoint).sort();
   const next = ends.find(k => k >= key);
   if(next && dayMs(next) - t <= 40){
     const l = calNormLeague((state.seasonEnds[next] || {}).league);
@@ -752,7 +752,8 @@ function renderCalendar(){
       }
     }
     const se = state.seasonEnds[key];
-    if(se && !fight){
+    const isCp = !!(se && se.checkpoint);
+    if(se && !isCp && !fight){
       const lg = calNormLeague(se.league);
       cell.classList.add("season-end");
       if(CAL_LEAGUES.includes(lg)) cell.classList.add("lg-" + lg);
@@ -773,6 +774,16 @@ function renderCalendar(){
     num.className = "cal-daynum";
     num.textContent = d;
     cell.appendChild(num);
+    if(isCp){
+      const cp = document.createElement("div");
+      const cpl = calNormLeague(se.league);
+      cp.className = "cal-checkpoint" + (CAL_LEAGUES.includes(cpl) ? " cp-" + cpl : "");
+      const cpRank = se.place ? "#" + String(se.place).replace(/^#/, "") : "checkpoint";
+      cp.innerHTML = `📍 ${escapeHtml(cpRank)}`;
+      cp.title = `Checkpoint: ${se.league || "?"}${se.place ? ", place #" + String(se.place).replace(/^#/, "") : ""}${se.trophies ? ", " + se.trophies + " trophies" : ""} (click to edit)`;
+      cp.addEventListener("click", ev => { ev.stopPropagation(); openSeasonEnd(calYear, calMonth, d, "checkpoint"); });
+      cell.appendChild(cp);
+    }
 
     if(fight){
       const res = computeResult(fight);
@@ -821,6 +832,39 @@ function computeResult(fight){
 // ---------------------------------------------------------
 // SEASON END (final standing of the season, NOT a fight)
 // ---------------------------------------------------------
+// Standing AFTER day D = the pre-fight data (trophies / place / league) of the next fight day (D+1 .. D+3) that has any.
+function standingFromNextPrefight(fights, key){
+  const [y, m, d] = key.split("-").map(Number);
+  for(let off = 1; off <= 3; off++){
+    const k = dateKey(y, m - 1, d + off), f = (fights || {})[k];
+    if(!f) continue;
+    const place = parseScoreVal(f.ourPosition), trophies = parseScoreVal(f.ourTrophies);
+    if(place == null && trophies == null) continue;
+    const lg = calKnownLeague(f);
+    return { place, trophies, league: lg ? CAL_NAMES[lg] : "", from: k };
+  }
+  return null;
+}
+// A checkpoint is a family-wide moment: put the same date on every other clan too (standing taken from their next
+// pre-fight when they have one; they can still edit it). Clans that already have anything on that day are left alone.
+async function checkpointToOtherClans(key){
+  const failed = [];
+  for(const name of Object.keys(clanStore.clans)){
+    if(name === state.ourClanName) continue;
+    const c = clanStore.clans[name] || {};
+    const cur = (c.seasonEnds && typeof c.seasonEnds === "object" && !Array.isArray(c.seasonEnds)) ? c.seasonEnds : {};
+    if(cur[key]) continue;
+    const st = standingFromNextPrefight(c.fights || {}, key);
+    const entry = { place: st && st.place != null ? String(st.place) : "", league: st && st.league ? st.league : "", trophies: st && st.trophies != null ? String(st.trophies) : "", checkpoint: true };
+    const next = Object.assign({}, cur, { [key]: entry });
+    try{ if(sb) await remoteSaveSeasonEnds(name, next); }
+    catch(err){ failed.push(name); continue; }
+    c.seasonEnds = next;
+  }
+  saveData();
+  if(failed.length) alert("Checkpoint saved, but couldn't be added to: " + failed.join(", "));
+}
+let seasonMode = "end"; // "end" = real season end, "checkpoint" = mid-month standing (season goes on)
 let seasonKey = null, seasonBlob = null, seasonPreviewUrl = "", seasonReadId = 0;
 // The screenshot is NOT saved anywhere: it is only shown here and read by the AI
 // (final place + trophies). Everything can also be typed in by hand.
@@ -870,19 +914,32 @@ async function seasonLoadUrl(u){
   try{ await seasonLoadFile(await (await fetch(u)).blob()); }
   catch(e){ st.textContent = "⚠️ The browser can't open that link (Discord blocks it) - save the image and upload / paste / drag it here instead."; }
 }
-function openSeasonEnd(y, m, d){
+function openSeasonEnd(y, m, d, mode){
   seasonKey = dateKey(y, m, d);
   const se = state.seasonEnds[seasonKey] || {};
-  document.getElementById("seasonDateLabel").textContent = `🏁 Season end — ${d}. ${MONTHS[m]} ${y}.`;
+  seasonMode = mode || (se.checkpoint ? "checkpoint" : "end");
+  document.getElementById("seasonDateLabel").textContent = seasonMode === "checkpoint"
+    ? `📍 Checkpoint — ${d}. ${MONTHS[m]} ${y}.`
+    : `🏁 Season end — ${d}. ${MONTHS[m]} ${y}.`;
   document.getElementById("seasonPlace").value = se.place || "";
   document.getElementById("seasonTrophies").value = se.trophies || "";
   document.getElementById("seasonLeague").value = se.league || "Gold";
   document.getElementById("seasonImgUrl").value = "";
   document.getElementById("seasonStatus").textContent = "";
+  if(seasonMode === "checkpoint" && !se.place && !se.trophies){
+    const st = standingFromNextPrefight(state.fights, seasonKey);
+    if(st){
+      document.getElementById("seasonPlace").value = st.place != null ? st.place : "";
+      document.getElementById("seasonTrophies").value = st.trophies != null ? st.trophies : "";
+      if(st.league) document.getElementById("seasonLeague").value = st.league;
+      document.getElementById("seasonStatus").textContent = `📍 Prefilled from the pre-fight of ${st.from} — check and Save.`;
+    }
+  }
   seasonReadId++; seasonSetPreview(null);
   const ro = !isAdmin;
   document.querySelectorAll("#seasonModal input, #seasonModal select, #seasonModal button.act").forEach(el => el.disabled = ro);
   document.getElementById("seasonDeleteBtn").classList.toggle("hidden", !state.seasonEnds[seasonKey]);
+  document.getElementById("seasonDeleteAllBtn").classList.toggle("hidden", seasonMode !== "checkpoint" || !Object.keys(clanStore.clans).some(n => { const e = ((n === state.ourClanName ? state.seasonEnds : (clanStore.clans[n] || {}).seasonEnds) || {})[seasonKey]; return e && e.checkpoint; }));
   document.getElementById("seasonModal").classList.remove("hidden");
 }
 function closeSeasonEnd(){ document.getElementById("seasonModal").classList.add("hidden"); }
@@ -933,13 +990,32 @@ document.getElementById("seasonSaveBtn").addEventListener("click", async () => {
     league: document.getElementById("seasonLeague").value,
     trophies: document.getElementById("seasonTrophies").value.trim()
   };
+  if(seasonMode === "checkpoint") next[seasonKey].checkpoint = true;
   if(!(await seasonPersist(next))) return;
+  if(seasonMode === "checkpoint") await checkpointToOtherClans(seasonKey);
   closeSeasonEnd(); renderCalendar();
 });
 document.getElementById("seasonDeleteBtn").addEventListener("click", async () => {
-  if(!isAdmin || !seasonKey || !confirm("Remove the season-end mark from this day?")) return;
+  if(!isAdmin || !seasonKey || !confirm(seasonMode === "checkpoint" ? "Remove the checkpoint from this day?" : "Remove the season-end mark from this day?")) return;
   const next = Object.assign({}, state.seasonEnds); delete next[seasonKey];
   if(!(await seasonPersist(next))) return;
+  closeSeasonEnd(); renderCalendar();
+});
+document.getElementById("seasonDeleteAllBtn").addEventListener("click", async () => {
+  if(!isAdmin || !seasonKey || seasonMode !== "checkpoint") return;
+  if(!confirm("Remove this checkpoint from ALL clans? (real season ends on this day are kept)")) return;
+  const failed = [];
+  for(const name of Object.keys(clanStore.clans)){
+    const isOur = name === state.ourClanName;
+    const cur = (isOur ? state.seasonEnds : (clanStore.clans[name] || {}).seasonEnds) || {};
+    if(!cur[seasonKey] || !cur[seasonKey].checkpoint) continue;
+    const next = Object.assign({}, cur); delete next[seasonKey];
+    if(isOur){ if(!(await seasonPersist(next))) failed.push(name); continue; }
+    try{ if(sb) await remoteSaveSeasonEnds(name, next); clanStore.clans[name].seasonEnds = next; }
+    catch(err){ failed.push(name); }
+  }
+  saveData();
+  if(failed.length) alert("Couldn't remove it from: " + failed.join(", "));
   closeSeasonEnd(); renderCalendar();
 });
 // switch inside the normal day editor: "this day is the season end, not a fight"
@@ -947,7 +1023,14 @@ document.getElementById("seasonSwitchBtn").addEventListener("click", () => {
   if(!isAdmin) return;
   const [y, m, d] = editorKey.split("-").map(Number);
   closeEditorModal();
-  openSeasonEnd(y, m - 1, d);
+  openSeasonEnd(y, m - 1, d, "end");
+});
+// ...or: "keep this day as a normal fight day, but save the clan standing here as a mid-month CHECKPOINT"
+document.getElementById("checkpointSwitchBtn").addEventListener("click", () => {
+  if(!isAdmin) return;
+  const [y, m, d] = editorKey.split("-").map(Number);
+  closeEditorModal();
+  openSeasonEnd(y, m - 1, d, "checkpoint");
 });
 
 // ---------------------------------------------------------
@@ -3450,7 +3533,7 @@ function anFiltered(){
   // for the trophy / position charts, but NOT fights: they are added here only.
   Object.entries(state.seasonEnds || {}).forEach(([key, se]) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
-    if(!m || !se) return;
+    if(!m || !se || se.checkpoint) return;
     const date = new Date(+m[1], +m[2] - 1, +m[3]);
     if(from && date < from) return;
     if(!includeRest && (state.restMonths || []).includes(key.slice(0, 7))) return;
@@ -4299,7 +4382,7 @@ function recapBuild(key){
   { // season end standing that closes this month (a season end dated in the first 3 days of the next month counts too)
     const [yy, mm] = key.split("-").map(Number), nk = mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, "0")}`;
     const hit = Object.entries(state.seasonEnds || {})
-      .filter(([k, v]) => v && (v.place || v.trophies) && (k.slice(0, 7) === key || (k.slice(0, 7) === nk && +k.slice(8, 10) <= 3)))
+      .filter(([k, v]) => v && !v.checkpoint && (v.place || v.trophies) && (k.slice(0, 7) === key || (k.slice(0, 7) === nk && +k.slice(8, 10) <= 3)))
       .sort((p, q) => p[0].localeCompare(q[0])).pop();
     if(hit) out.seasonEnd = { place: parseScoreVal(hit[1].place), trophies: parseScoreVal(hit[1].trophies), league: String(hit[1].league || "").trim() };
   }
@@ -4618,7 +4701,7 @@ let crKey = "";
 function crSeasonEnd(seasonEnds, key){
   const [yy, mm] = key.split("-").map(Number), nk = mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, "0")}`;
   const hit = Object.entries(seasonEnds || {})
-    .filter(([k, v]) => v && (v.place || v.trophies) && (k.slice(0, 7) === key || (k.slice(0, 7) === nk && +k.slice(8, 10) <= 3)))
+    .filter(([k, v]) => v && !v.checkpoint && (v.place || v.trophies) && (k.slice(0, 7) === key || (k.slice(0, 7) === nk && +k.slice(8, 10) <= 3)))
     .sort((p, q) => p[0].localeCompare(q[0])).pop();
   if(!hit) return null;
   return { place: parseScoreVal(hit[1].place), trophies: parseScoreVal(hit[1].trophies), league: String(hit[1].league || "").trim() };
@@ -4628,18 +4711,49 @@ function crMonthOptions(){
   anCollectRaw(true).forEach(x => { if(x.resAny) seen.add(x.monthKey); });
   return [...seen].sort().reverse();
 }
-function crBuild(key){
-  const all = anCollectRaw(true).filter(x => x.monthKey === key && x.resAny);
+// Mid-month checkpoints ("📍") of one clan inside a month: [[dateKey, entry], ...]
+function crClanCheckpoints(seasonEnds, key){
+  return Object.entries(seasonEnds || {}).filter(([k, v]) => v && v.checkpoint && k.slice(0, 7) === key);
+}
+// every checkpoint date of the month, across all clans (for the "Snapshot" dropdown)
+function crCheckpointDates(key){
+  const set = new Set();
+  Object.keys(clanStore.clans).forEach(n => {
+    const c = clanStore.clans[n] || {};
+    crClanCheckpoints(c.seasonEnds, key).forEach(([k]) => set.add(k));
+  });
+  return [...set].sort();
+}
+// the clan's checkpoint closest to the chosen date (clans may mark day 14 / 15 / 16), max 3 days away
+function crCheckpointFor(seasonEnds, cpKey, fights){
+  const day = k => +k.slice(8, 10);
+  const hit = crClanCheckpoints(seasonEnds, cpKey.slice(0, 7))
+    .map(([k, v]) => ({ k, v, dist: Math.abs(day(k) - day(cpKey)) }))
+    .filter(x => x.dist <= 3).sort((p, q) => p.dist - q.dist)[0];
+  const own = hit ? { place: parseScoreVal(hit.v.place), trophies: parseScoreVal(hit.v.trophies), league: String(hit.v.league || "").trim() } : null;
+  // anything the saved checkpoint lacks (or the whole thing, for a clan that has none) = pre-fight of the next day
+  if(own && own.place != null && own.trophies != null) return own;
+  const st = standingFromNextPrefight(fights, hit ? hit.k : cpKey);
+  if(!own) return st;
+  if(!st) return (own.place != null || own.trophies != null) ? own : null;
+  return { place: own.place != null ? own.place : st.place, trophies: own.trophies != null ? own.trophies : st.trophies, league: own.league || st.league };
+}
+function crBuild(key, cpKey){
+  // cpKey = "" -> whole month + season end; "YYYY-MM-DD" -> only fights up to that day + the checkpoint standing
+  const cpDay = cpKey ? +cpKey.slice(8, 10) : 0;
+  const all = anCollectRaw(true).filter(x => x.monthKey === key && x.resAny && (!cpDay || +x.key.slice(8, 10) <= cpDay));
   const rows = Object.keys(clanStore.clans).map(name => {
     const c = clanStore.clans[name] || {};
     const fs = all.filter(x => x.clan === name);
     const w = fs.filter(x => x.resAny === "WIN").length, d = fs.filter(x => x.resAny === "DRAW").length, l = fs.filter(x => x.resAny === "LOSS").length;
-    const se = crSeasonEnd(c.seasonEnds && typeof c.seasonEnds === "object" ? c.seasonEnds : {}, key) || {};
+    const sEnds = c.seasonEnds && typeof c.seasonEnds === "object" ? c.seasonEnds : {};
+    const se = (cpKey ? crCheckpointFor(sEnds, cpKey, c.fights || {}) : crSeasonEnd(sEnds, key)) || {};
     return { name, logo: c.logo || "", n: fs.length, w, d, l, winPct: fs.length ? w / fs.length * 100 : null,
       place: se.place != null ? se.place : null, trophies: se.trophies != null ? se.trophies : null, league: se.league || "" };
   }).filter(r => r.n || r.place != null || r.trophies != null);
   rows.sort((x, y) => x.name.localeCompare(y.name));
-  return { key, name: recapMonthName(key), rows };
+  const cpLabel = cpKey ? `${+cpKey.slice(8, 10)}. ${MONTHS[+cpKey.slice(5, 7) - 1]}` : "";
+  return { key, cpKey: cpKey || "", cpLabel, name: recapMonthName(key), rows };
 }
 const CR_LEAGUE_COLORS = { warmup: "#b4bac4", novice: "#5fd0bd", bronze: "#e39a5b", silver: "#d3dce6", gold: "#ffd23f" };
 function crLeagueColor(lg){
@@ -4656,7 +4770,7 @@ function crCardHtml(data){
     return `<div class="cr-row">
       ${logo}
       <div class="cr-name"><div class="cr-cn">${esc(r.name)}</div></div>
-      <div class="cr-col cr-col-rank"><div class="cr-cl">FINAL RANK</div><div class="cr-rk">${r.place != null ? "#" + esc(anFmtN(r.place)) : "—"}</div>${lg}</div>
+      <div class="cr-col cr-col-rank"><div class="cr-cl">${data.cpKey ? "RANK" : "FINAL RANK"}</div><div class="cr-rk">${r.place != null ? "#" + esc(anFmtN(r.place)) : "—"}</div>${lg}</div>
       <div class="cr-col cr-col-tr"><div class="cr-cl">TROPHIES</div><div class="cr-cv">${r.trophies != null ? esc(anFmtN(r.trophies)) + " 🏆" : "—"}</div></div>
       <div class="cr-col cr-col-rec"><div class="cr-cl">W · D · L</div><div class="cr-cv">${rec}</div></div>
       <div class="cr-col cr-col-pct"><div class="cr-cl">WIN %</div><div class="cr-cv cr-cv-big">${r.winPct != null ? Math.round(r.winPct) + "%" : "—"}</div></div>
@@ -4664,7 +4778,7 @@ function crCardHtml(data){
   }).join("");
   return `<div class="rc-card cr-card">
     <div class="cr-title">Carp Diem family recap</div>
-    <div class="cr-sub">${esc(data.name)}</div>
+    <div class="cr-sub">${esc(data.name)}${data.cpKey ? ` · standing after ${esc(data.cpLabel)}` : ""}</div>
     <div class="cr-list">${list}</div>
   </div>`;
 }
@@ -4677,10 +4791,21 @@ function crFit(){
   card.style.transform = `scale(${s})`;
   wrap.style.height = Math.ceil(card.offsetHeight * s) + "px";
 }
-function crRender(){
+function crRender(keepPoint){
   const key = document.getElementById("crMonth").value;
+  const ps = document.getElementById("crPoint");
+  if(key !== crKey || keepPoint !== true){
+    // (re)fill the snapshot dropdown when the month changes
+    if(key !== crKey){
+      const cps = crCheckpointDates(key);
+      ps.innerHTML = `<option value="">Month end (final rank)</option>` + cps.map(k => `<option value="${k}">📍 ${+k.slice(8, 10)}. ${MONTHS[+k.slice(5, 7) - 1]} (checkpoint)</option>`).join("");
+      ps.value = "";
+    }
+  }
   crKey = key;
-  const data = crBuild(key);
+  const cpKey = ps.value;
+  document.getElementById("crPointWrap").classList.toggle("hidden", ps.options.length < 2);
+  const data = crBuild(key, cpKey);
   const box = document.getElementById("crToggles");
   box.innerHTML = data.rows.map(r => `<label class="recap-toggle"><input type="checkbox" data-clan="${escapeHtml(r.name)}" ${crOff.has(r.name) ? "" : "checked"}> ${escapeHtml(r.name)}</label>`).join("");
   box.querySelectorAll("input").forEach(cb => cb.addEventListener("change", () => {
@@ -4704,6 +4829,7 @@ function openClansRecap(){
   sel.innerHTML = months.map(k => `<option value="${k}">${recapMonthName(k)}</option>`).join("");
   const wanted = `${tableYear}-${String(tableMonth + 1).padStart(2, "0")}`;
   sel.value = months.includes(wanted) ? wanted : months[0];
+  crKey = ""; // force the snapshot dropdown to refill
   document.getElementById("clansRecapModal").classList.remove("hidden");
   crRender();
 }
@@ -4722,7 +4848,8 @@ async function crDownload(){
   try{
     const canvas = await html2canvas(clone, { backgroundColor: null, scale: 1, useCORS: true });
     const link = document.createElement("a");
-    link.download = `all-clans-recap-${crKey}.png`;
+    const cpSel = document.getElementById("crPoint").value;
+    link.download = `all-clans-recap-${cpSel || crKey}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }catch(err){
@@ -4735,5 +4862,6 @@ document.getElementById("clansRecapBtn").addEventListener("click", openClansReca
 document.getElementById("crClose").addEventListener("click", () => document.getElementById("clansRecapModal").classList.add("hidden"));
 document.getElementById("clansRecapModal").addEventListener("click", ev => { if(ev.target.id === "clansRecapModal") ev.currentTarget.classList.add("hidden"); });
 document.getElementById("crMonth").addEventListener("change", () => crRender());
+document.getElementById("crPoint").addEventListener("change", () => crRender(true));
 document.getElementById("crDownload").addEventListener("click", crDownload);
 window.addEventListener("resize", crFit);
