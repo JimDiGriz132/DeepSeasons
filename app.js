@@ -812,6 +812,8 @@ function renderCalendar(){
       if(!isAdmin && !state.fights[key]) return; // viewers can only open days that have data
       openEditor(calYear, calMonth, d);
     });
+    cell.style.position = "relative";
+    window.donMark?.(cell, key);
     grid.appendChild(cell);
   }
 }
@@ -4085,6 +4087,7 @@ function renderAnalytics(){
   anEl("anInfo").textContent =
     (scoredTotal ? `${list.length} of ${scoredTotal} completed fight(s) match the filters.` : "No completed fights yet — fights need both final scores.") +
     (restExcluded ? ` ${restExcluded} fight(s) in rest months are left out (switch above).` : "");
+  window.donAnalytics?.();
   anCards(list);
   anTrend(list);
   anGrowth(growth);
@@ -4523,6 +4526,7 @@ function recapBuild(key){
     const lu = recapLevelUpNames(key);
     if(lu.length) out.awards.push({ k: "levelup", icon: RECAP_LEVELUP.icon, title: RECAP_LEVELUP.title, who: recapNameList(lu, 16), desc: RECAP_LEVELUP.desc });
   }
+  window.donRecapAwards?.(out, key);
   if(window.recNewRecordList){
     const cands = window.recNewRecordList(key);
     out.recCands = cands;

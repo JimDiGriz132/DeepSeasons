@@ -587,3 +587,10 @@ body:not(.is-admin) .admin-only{display:none !important;}
 .cal-day .cal-checkpoint.cp-bronze{color:#a8561a;background:#fbe6d3;}
 .cal-day .cal-checkpoint.cp-silver{color:#46566a;background:#e3e9f0;}
 .cal-day .cal-checkpoint.cp-gold{color:#8f6300;background:#fff1bd;}
+/* donations */
+.don-modal{max-width:460px;width:94%;max-height:90vh;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.don-row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.don-row .don-name{flex:1;min-width:0}.don-row .don-amt{width:100px}
+.don-mark{position:absolute;right:3px;bottom:2px;font-size:11px;line-height:1}
+.don-analytics svg{width:100%;height:auto}
+.don-legend{display:flex;flex-wrap:wrap;gap:6px}.don-legend .off{opacity:.4}
