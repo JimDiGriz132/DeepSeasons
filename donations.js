@@ -5,7 +5,6 @@ const MONUMENT = [1000,1500,2000,3000,4000,5000,6000,8000,10000,15000];
 // Totem: pedestal (100 blocks, 1 point each), then 200 monsters (stone), then 500 more (gold), 5 points each.
 const PEDESTAL = 100, PTS = 5, STONE = 200, GOLD = 500;
 const MONSTERS = ["Shredder","Bessie","Don Pedro","Kraken","Bunyip","Nessie","Naga","Boiúna"];
-const COLORS = ["#3d6fd6","#e0663a","#2e9e6b","#8e62c9","#d6a21e","#d6457a","#1f9bb5","#7a8a2a"];
 const SQL = "alter table cw_clans add column if not exists donations jsonb not null default '{}'::jsonb;";
 const LS = "cw_donations";
 const esc = s => escapeHtml(String(s));
@@ -14,7 +13,7 @@ let store = {}; try { store = JSON.parse(localStorage.getItem(LS)) || {}; } catc
 const data = () => store[state.ourClanName] || (store[state.ourClanName] = {});
 const keep = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch(e) {} };
 const label = t => t === "monument" ? "Monument (wood)" : t + " totem";
-const snaps = type => Object.values(data()).filter(s => s.type === type).sort((a,b) => a.date.localeCompare(b.date));
+const snaps = type => Object.values(data()).filter(s => s.type === type).map(s => ({ ...s, entries: s.entries.filter(e => e.amount > 0) })).sort((a,b) => a.date.localeCompare(b.date));
 const types = () => [...new Set(Object.values(data()).map(s => s.type))].sort();
 
 async function load(){
@@ -77,10 +76,10 @@ async function read(files){
   try {
     const out = parseAiJson(await callAiVision(files, `These are screenshots of one "Donor ranking" list from a mobile game, possibly scrolled and overlapping. For every row where both the player name and the donated amount are fully readable, return the name (without flag or level number) and the amount as an integer (a space is a thousands separator). Ignore the currency counters outside the panel. Return only JSON: {"entries":[{"name":"","amount":0}]}`, { expectJson: true, onStatus: t => msg.textContent = t }));
     if(at !== editorKey + "|" + type()) return false; // day or ranking changed while reading
-    const best = new Map([...$("donRows").children].map(d => [d.children[0].value.trim(), Number(d.children[1].value) || 0]).filter(r => r[0]));
+    const best = new Map([...$("donRows").children].map(d => [d.children[0].value.trim(), Number(d.children[1].value) || 0]).filter(r => r[0] && r[1] > 0));
     (out.entries || []).forEach(e => {
       const n = canonicalPlayerName(String(e.name || "").trim()), v = Number(String(e.amount).replace(/\D/g, ""));
-      if(n) best.set(n, Math.max(v, best.get(n) || 0));
+      if(n && v > 0) best.set(n, Math.max(v, best.get(n) || 0));
     });
     $("donRows").innerHTML = ""; [...best].sort((a,b) => b[1] - a[1]).forEach(([n,v]) => addRow(n, v));
     if([...best.values()].reduce((a,b) => a + b, 0) >= PEDESTAL) $("donPed").checked = true;
@@ -99,8 +98,8 @@ $("donFetch").onclick = async () => {
 };
 $("donSave").onclick = () => {
   const t = type(), msg = $("donMsg");
-  const entries = [...$("donRows").children].map(d => ({ name: d.children[0].value.trim(), amount: Number(d.children[1].value) || 0 })).filter(e => e.name);
-  if(!entries.length){ msg.textContent = "Add at least one player."; return; }
+  const entries = [...$("donRows").children].map(d => ({ name: d.children[0].value.trim(), amount: Number(d.children[1].value) || 0 })).filter(e => e.name && e.amount > 0);
+  if(!entries.length){ msg.textContent = "Add at least one player with a donation above 0."; return; }
   data()[editorKey + "|" + t] = { date: editorKey, type: t, entries, pedestal: t !== "monument" && $("donPed").checked };
   $("donDelete").classList.remove("hidden"); persist(msg);
 };
@@ -119,46 +118,63 @@ window.donMark = (cell, key) => {
   cell.appendChild(m);
 };
 
-// ---- analytics
-let shown = "monument";
+// ---- analytics: clan total on top, then one bar per player
+let shown = "monument", shownDate = "";
 const box = document.createElement("div"); box.className = "don-analytics";
 $("tab-analytics").appendChild(box);
+const num = n => n.toLocaleString("en-US");
+const day = d => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const sum = list => list.reduce((n,e) => n + e.amount, 0);
 window.donAnalytics = () => {
   const list = types();
   if(!list.length){ box.innerHTML = ""; return; }
   if(!list.includes(shown)) shown = list[0];
-  const s = snaps(shown), last = s[s.length - 1];
-  const rank = [...last.entries].sort((a,b) => b.amount - a.amount);
-  const total = rank.reduce((n,e) => n + e.amount, 0);
-  let status;
-  if(shown === "monument"){
+  const s = snaps(shown);
+  let i = s.findIndex(x => x.date === shownDate);
+  if(i < 0) i = s.length - 1;
+  const cur = s[i], prev = s[i - 1];
+  const rank = [...cur.entries].sort((a,b) => b.amount - a.amount);
+  const total = sum(rank), max = rank.length ? rank[0].amount : 1;
+  const wood = shown === "monument", unit = wood ? "wood" : cur.pedestal ? "points" : "stone blocks";
+  let status, done = 0, goal = 1, lvl = 0;
+  if(wood){
     let level = 0, need = 0;
-    for(const step of MONUMENT){ if(total < need + step){ need += step; break; } need += step; level++; }
-    status = `${total} wood, level ${level}${total < need ? `, ${need - total} to the next one` : ""}`;
-  } else if(!last.pedestal){
-    status = `Pedestal: ${Math.min(total, PEDESTAL)}/${PEDESTAL} stone blocks`;
+    for(const step of MONUMENT){ if(total < need + step){ done = total - need; goal = step; break; } need += step; level++; }
+    if(level === MONUMENT.length){ done = goal = 1; status = `Level ${level}, monument finished`; }
+    else status = `${num(goal - done)} wood missing for level ${level + 1}`;
+    lvl = level;
+  } else if(!cur.pedestal){
+    done = Math.min(total, PEDESTAL); goal = PEDESTAL; status = `Pedestal: ${done}/${goal} stone blocks`;
   } else {
     const m = Math.max(0, Math.floor((total - PEDESTAL) / PTS));
-    status = m < STONE ? `Stone totem: ${m}/${STONE} monsters`
-      : m < STONE + GOLD ? `Stone totem done. Gold totem: ${m - STONE}/${GOLD} monsters` : "Gold totem done";
+    goal = m < STONE ? STONE : GOLD; done = m < STONE ? m : Math.min(GOLD, m - STONE);
+    status = `${m < STONE ? "Stone" : "Gold"} totem: ${done}/${goal} monsters`;
   }
-  const max = Math.max(1, ...s.flatMap(x => x.entries.map(e => e.amount)));
-  const t0 = Date.parse(s[0].date), span = Date.parse(last.date) - t0;
-  const X = d => span ? 50 + 540 * (Date.parse(d) - t0) / span : 320, Y = v => 200 - 180 * v / max;
-  const lines = rank.map((p,i) => {
-    const pts = s.map(x => [x.date, x.entries.find(e => e.name === p.name)]).filter(a => a[1]).map(([d,e]) => [X(d), Y(e.amount)]);
-    const c = COLORS[i % COLORS.length];
-    return `<g data-i="${i}"><polyline fill="none" stroke="${c}" stroke-width="2" points="${pts.join(" ")}"/>${pts.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="3" fill="${c}"/>`).join("")}<title>${esc(p.name)}</title></g>`;
-  }).join("");
-  box.innerHTML = `<h3>Donations</h3><select>${list.map(t => `<option value="${esc(t)}" ${t === shown ? "selected" : ""}>${esc(label(t))}</option>`).join("")}</select>
-    <p>${status} (as of ${last.date}). The graph shows ${shown === "monument" ? "wood" : "points"}.</p>
-    <svg viewBox="0 0 600 220"><g fill="currentColor" font-size="11"><text x="4" y="24">${max}</text><text x="4" y="204">0</text><text x="50" y="218">${s[0].date}</text><text x="590" y="218" text-anchor="end">${last.date}</text></g>${lines}</svg>
-    <div class="don-legend">${rank.map((p,i) => `<button type="button" data-i="${i}"><b style="color:${COLORS[i % COLORS.length]}">●</b> ${esc(p.name)} ${p.amount}</button>`).join("")}</div>`;
-  box.querySelector("select").onchange = e => { shown = e.target.value; window.donAnalytics(); };
-  box.querySelectorAll("button").forEach(b => b.onclick = () => {
-    const off = b.classList.toggle("off");
-    box.querySelector(`g[data-i="${b.dataset.i}"]`).style.display = off ? "none" : "";
-  });
+  const gain = e => { const old = prev && prev.entries.find(p => p.name === e.name); return e.amount - (old ? old.amount : 0); };
+  const plus = v => v > 0 ? "+" + num(v) : v < 0 ? num(v) : "";
+  const rows = rank.map((p,n) => `<tr><td>${n + 1}</td><td class="don-who">${esc(p.name)}${hasLeft(p.name) ? ' <span class="hint-inline">(left)</span>' : ""}</td>
+    <td class="don-bar"><span style="width:${100 * p.amount / max}%"></span></td><td>${num(p.amount)}</td>
+    <td>${(100 * p.amount / total).toFixed(1)}%</td>${prev ? `<td class="don-gain">${plus(gain(p))}</td>` : ""}</tr>`).join("");
+  // monument: one segment per level, ✓ when finished, hover shows what is missing
+  let need = 0;
+  const bar = wood ? `<div class="don-levels">${MONUMENT.map((step,n) => {
+    const from = need; need += step;
+    const full = total >= need, fill = Math.max(0, Math.min(1, (total - from) / step));
+    const tip = full ? `Level ${n + 1} finished (${num(step)} wood)` : `Level ${n + 1}: ${num(Math.max(0, total - from))} / ${num(step)}. Missing ${num(step - Math.max(0, total - from))} wood${n > lvl ? `, ${num(need - total)} counting the levels before it` : ""}`;
+    return `<div class="${full ? "done" : ""}" title="${tip}"><i><span style="width:${100 * fill}%"></span></i>${full ? "✓ " : ""}${n + 1}</div>`;
+  }).join("")}</div>` : `<div class="don-progress"><span style="width:${100 * done / goal}%"></span></div>`;
+  const head = !wood ? `<b>${num(total)}</b> ${unit}`
+    : lvl === MONUMENT.length ? `<b>${num(total)}</b> wood, monument finished`
+    : `<b>${num(done)}</b> / ${num(goal)} wood, level ${lvl + 1}`;
+  box.innerHTML = `<h3>Donations</h3>
+    <div class="don-filters"><select id="donShow" aria-label="Ranking">${list.map(t => `<option value="${esc(t)}" ${t === shown ? "selected" : ""}>${esc(label(t))}</option>`).join("")}</select>
+    <select id="donWhen" aria-label="Snapshot date">${s.map(x => `<option value="${x.date}" ${x === cur ? "selected" : ""}>${day(x.date)}</option>`).reverse().join("")}</select></div>
+    <div class="don-total">${head}</div>
+    ${bar}<p>${status}</p>
+    <p class="hint-inline">${num(total)} ${unit} in total from ${rank.length} players${prev ? `, ${plus(total - sum(prev.entries)) || "no change"} since ${day(prev.date)}` : ""}</p>
+    <div class="don-scroll"><table class="don-table"><thead><tr><th>#</th><th class="don-who">Player</th><th></th><th>Total</th><th>Share</th>${prev ? "<th>New</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  $("donShow").onchange = e => { shown = e.target.value; shownDate = ""; window.donAnalytics(); };
+  $("donWhen").onchange = e => { shownDate = e.target.value; window.donAnalytics(); };
 };
 
 // ---- month recap: only what was donated during that month. The ranking is all-time, so it needs a

@@ -594,3 +594,36 @@ body:not(.is-admin) .admin-only{display:none !important;}
 .don-mark{position:absolute;right:3px;bottom:2px;font-size:11px;line-height:1}
 .don-analytics svg{width:100%;height:auto}
 .don-legend{display:flex;flex-wrap:wrap;gap:6px}.don-legend .off{opacity:.4}
+/* donations ranking */
+.don-analytics:not(:empty){max-width:760px;margin:24px auto;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px;}
+.don-analytics h3{margin:0 0 10px;}
+.don-filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;}
+.don-total b{font-size:2rem;font-variant-numeric:tabular-nums;}
+.don-progress{height:10px;background:var(--border);border-radius:5px;overflow:hidden;margin-top:8px;}
+.don-progress span{display:block;height:100%;background:var(--accent);}
+.don-scroll{overflow-x:auto;}
+.don-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;}
+.don-table th,.don-table td{padding:4px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border);}
+.don-table .don-who{text-align:left;}
+.don-table .don-bar{width:100%;min-width:80px;}
+.don-bar span{display:block;height:12px;min-width:2px;background:var(--accent);border-radius:3px;}
+.don-gain{color:#1f7a4d;font-weight:600;}
+
+/* player card */
+.pcard{position:fixed;z-index:2000;width:340px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;box-sizing:border-box;background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:14px 16px;font-size:.85rem;text-align:left;pointer-events:none;}
+.pcard h4{margin:0 0 4px;font-size:1.05rem;}
+.pcard p{margin:0 0 10px;}
+.pcard-band{position:relative;height:16px;background:var(--border);border-radius:4px;overflow:hidden;}
+.pcard-band span{position:absolute;top:0;bottom:0;min-width:3px;}
+.pcard-ends{display:flex;justify-content:space-between;font-size:.72rem;opacity:.7;margin:2px 0 8px;}
+.pcard ul{list-style:none;margin:0;padding:0;}
+.pcard li{border-left:5px solid;padding:2px 0 2px 8px;margin-top:6px;}
+.pcard[hidden]{display:none;}
+
+/* monument levels */
+.don-levels{display:flex;gap:3px;margin-top:8px;}
+.don-levels div{flex:1;text-align:center;font-size:.75rem;cursor:help;opacity:.65;}
+.don-levels div.done{opacity:1;color:#1f7a4d;font-weight:700;}
+.don-levels i{display:block;height:12px;margin-bottom:3px;background:var(--border);border-radius:3px;overflow:hidden;}
+.don-levels i span{display:block;height:100%;background:var(--accent);}
+.don-levels .done i span{background:#1f7a4d;}
